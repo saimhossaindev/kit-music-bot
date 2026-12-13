@@ -25,7 +25,7 @@ SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "").strip()
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip()
 KIT_PLAYLIST_ID = os.getenv("KIT_PLAYLIST_ID", "1DfEyH88rsqU0I6Qf0ByJ9").strip()
 PREFIX = os.getenv("PREFIX", "!")
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 # Auto-update: URL of a version.json manifest, e.g. a GitHub raw link:
 # {"version": "1.2.0", "bot_py_url": "https://raw.githubusercontent.com/USER/REPO/main/bot.py",
 #  "requirements_url": "https://raw.githubusercontent.com/USER/REPO/main/requirements.txt"}
@@ -57,14 +57,16 @@ FILTERS = {
 }
 
 YTDL_OPTS = {
-    "format": "bestaudio[ext=m4a]/bestaudio/best",
+    "format": "bestaudio/best",
     "http_headers": {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0 Safari/537.36"},
-    "extractor_args": {"youtube": {"player_client": ["android", "web"]}},
+    "extractor_args": {"youtube": {"player_client": ["android_vr", "ios", "web_safari", "tv", "android", "web"]}},
     "quiet": True,
     "no_warnings": True,
     "default_search": "ytsearch1",
     "extract_flat": False,
     "noplaylist": True,
+    "socket_timeout": 20,
+    "retries": 3,
 }
 FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
 
@@ -111,24 +113,43 @@ def fmt_duration(seconds: int) -> str:
 
 
 async def resolve_track(track: Track) -> dict | None:
-    """Resolve a search query / URL to a playable audio stream via yt-dlp."""
-    loop = asyncio.get_running_loop()
-    query = track.query
-    if not query.startswith("http"):
-        query = f"ytsearch1:{query} official audio"
+    """Resolve a search query / URL to a playable audio stream via yt-dlp.
 
-    def _extract():
+    Tries several strategies so one blocked/age-gated result does not kill
+    the song: multiple YouTube results, plain search, then SoundCloud.
+    """
+    loop = asyncio.get_running_loop()
+    q = track.query.strip()
+    if q.startswith("http"):
+        attempts = [q]
+    else:
+        attempts = [
+            f"ytsearch5:{q} official audio",
+            f"ytsearch5:{q}",
+            f"scsearch3:{q}",
+        ]
+
+    def _extract(query):
         with yt_dlp.YoutubeDL(YTDL_OPTS) as ydl:
             return ydl.extract_info(query, download=False)
 
-    try:
-        info = await loop.run_in_executor(None, _extract)
-    except Exception:
-        return None
-    if info and "entries" in info:
-        entries = [e for e in info["entries"] if e]
-        info = entries[0] if entries else None
-    return info
+    for query in attempts:
+        try:
+            info = await loop.run_in_executor(None, _extract, query)
+        except Exception as e:
+            print(f"resolve failed [{query}]: {type(e).__name__}: {e}")
+            continue
+        if not info:
+            continue
+        if "entries" in info:
+            for entry in info["entries"]:
+                if entry and entry.get("url"):
+                    return entry
+            continue
+        if info.get("url"):
+            return info
+    print(f"resolve gave up for: {q}")
+    return None
 
 
 # ---------------- Spotify metadata ----------------
