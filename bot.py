@@ -25,7 +25,7 @@ SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "").strip()
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip()
 KIT_PLAYLIST_ID = os.getenv("KIT_PLAYLIST_ID", "1DfEyH88rsqU0I6Qf0ByJ9").strip()
 PREFIX = os.getenv("PREFIX", "!")
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 # Auto-update: URL of a version.json manifest, e.g. a GitHub raw link:
 # {"version": "1.2.0", "bot_py_url": "https://raw.githubusercontent.com/USER/REPO/main/bot.py",
 #  "requirements_url": "https://raw.githubusercontent.com/USER/REPO/main/requirements.txt"}
@@ -68,7 +68,9 @@ YTDL_OPTS = {
     "socket_timeout": 20,
     "retries": 3,
 }
-FFMPEG_BEFORE = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5"
+FFMPEG_BEFORE = ('-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 '
+                 '-headers "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
+                 'AppleWebKit/537.36 Chrome/131.0 Safari/537.36\r\n"')
 
 
 @dataclass
@@ -331,7 +333,16 @@ async def play_next(guild: discord.Guild):
             print(f"Playback error: {error}")
         asyncio.run_coroutine_threadsafe(play_next(guild), bot.loop)
 
-    vc.play(source, after=_after)
+    try:
+        vc.play(source, after=_after)
+    except Exception as e:
+        print(f"vc.play failed: {type(e).__name__}: {e}")
+        if player.text_channel:
+            await player.text_channel.send(
+                f"⚠️ Playback failed for **{next_track.title}**: {e}\n"
+                "If this says ffmpeg not found, install FFmpeg / redeploy.")
+        player.current = None
+        return
     if player.text_channel:
         embed = now_playing_embed(player)
         await player.text_channel.send(embed=embed, view=PlayerView(guild.id))
@@ -743,7 +754,9 @@ async def version_cmd(interaction: discord.Interaction):
 
 @bot.event
 async def on_ready():
+    import shutil
     print(f"Kit Music Bot v{VERSION} online as {bot.user} — {len(bot.guilds)} server(s)")
+    print(f"ffmpeg: {shutil.which('ffmpeg')} | opus loaded: {discord.opus.is_loaded()}")
     if UPDATE_MANIFEST_URL:
         try:
             print("Auto-update:", await check_for_update(apply=True))
