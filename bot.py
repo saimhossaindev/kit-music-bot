@@ -25,11 +25,29 @@ SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "").strip()
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip()
 KIT_PLAYLIST_ID = os.getenv("KIT_PLAYLIST_ID", "1DfEyH88rsqU0I6Qf0ByJ9").strip()
 PREFIX = os.getenv("PREFIX", "!")
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 # Auto-update: URL of a version.json manifest, e.g. a GitHub raw link:
 # {"version": "1.2.0", "bot_py_url": "https://raw.githubusercontent.com/USER/REPO/main/bot.py",
 #  "requirements_url": "https://raw.githubusercontent.com/USER/REPO/main/requirements.txt"}
 UPDATE_MANIFEST_URL = os.getenv("UPDATE_MANIFEST_URL", "").strip()
+
+# Optional YouTube cookies (needed on datacenter hosts like Railway where
+# YouTube blocks anonymous requests). Put base64 of a Netscape cookies.txt
+# in YOUTUBE_COOKIES_B64 (Railway Variables / .env only, never in repo).
+# Use a throwaway Google account, not your main one.
+COOKIES_FILE = ""
+_cookies_b64 = os.getenv("YOUTUBE_COOKIES_B64", "").strip()
+if _cookies_b64:
+    try:
+        import base64, tempfile
+        _fd, COOKIES_FILE = tempfile.mkstemp(suffix="-cookies.txt")
+        with os.fdopen(_fd, "wb") as _f:
+            _f.write(base64.b64decode(_cookies_b64))
+        print("YouTube cookies loaded from YOUTUBE_COOKIES_B64")
+    except Exception as _e:
+        print(f"YouTube cookies decode failed: {_e}")
+        COOKIES_FILE = ""
+
 
 # Sam's taste seeds (learned 2026-12-13): dark/confident, motivational,
 # Notion-style emotional. Used by /autopick when Spotify creds are absent.
@@ -132,7 +150,10 @@ async def resolve_track(track: Track) -> dict | None:
         ]
 
     def _extract(query):
-        with yt_dlp.YoutubeDL(YTDL_OPTS) as ydl:
+        opts = dict(YTDL_OPTS)
+        if COOKIES_FILE:
+            opts["cookiefile"] = COOKIES_FILE
+        with yt_dlp.YoutubeDL(opts) as ydl:
             return ydl.extract_info(query, download=False)
 
     for query in attempts:
