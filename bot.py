@@ -25,7 +25,7 @@ SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "").strip()
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip()
 KIT_PLAYLIST_ID = os.getenv("KIT_PLAYLIST_ID", "1DfEyH88rsqU0I6Qf0ByJ9").strip()
 PREFIX = os.getenv("PREFIX", "!")
-VERSION = "1.4.0"
+VERSION = "1.5.0"
 # Auto-update: URL of a version.json manifest, e.g. a GitHub raw link:
 # {"version": "1.2.0", "bot_py_url": "https://raw.githubusercontent.com/USER/REPO/main/bot.py",
 #  "requirements_url": "https://raw.githubusercontent.com/USER/REPO/main/requirements.txt"}
@@ -89,6 +89,29 @@ YTDL_OPTS = {
 FFMPEG_BEFORE = ('-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 '
                  '-headers "User-Agent: Mozilla/5.0 (Windows NT 10.0; Win64; x64) '
                  'AppleWebKit/537.36 Chrome/131.0 Safari/537.36\r\n"')
+
+def _find_ffmpeg() -> str:
+    import shutil
+    exe = shutil.which("ffmpeg")
+    if exe:
+        return exe
+    try:
+        import imageio_ffmpeg
+        return imageio_ffmpeg.get_ffmpeg_exe()
+    except Exception:
+        return "ffmpeg"
+
+FFMPEG_EXE = _find_ffmpeg()
+
+# Load libopus explicitly (missing on slim Railway images -> silent vc.play failure)
+if not discord.opus.is_loaded():
+    for _lib in ("libopus.so.0", "libopus.so", "opus", "libopus-0.dll"):
+        try:
+            discord.opus.load_opus(_lib)
+            break
+        except Exception:
+            continue
+
 
 
 @dataclass
@@ -345,7 +368,7 @@ async def play_next(guild: discord.Guild):
     af = FILTERS.get(player.audio_filter, "")
     ffmpeg_opts = f'-vn -af {af}' if af else '-vn'
     source = discord.PCMVolumeTransformer(
-        discord.FFmpegPCMAudio(info["url"], before_options=FFMPEG_BEFORE,
+        discord.FFmpegPCMAudio(info["url"], executable=FFMPEG_EXE, before_options=FFMPEG_BEFORE,
                                options=ffmpeg_opts),
         volume=player.volume)
 
@@ -360,7 +383,7 @@ async def play_next(guild: discord.Guild):
         print(f"vc.play failed: {type(e).__name__}: {e}")
         if player.text_channel:
             await player.text_channel.send(
-                f"⚠️ Playback failed for **{next_track.title}**: {e}\n"
+                f"⚠️ Playback failed for **{next_track.title}**: {type(e).__name__}: {e!r}\n"
                 "If this says ffmpeg not found, install FFmpeg / redeploy.")
         player.current = None
         return
