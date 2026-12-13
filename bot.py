@@ -25,7 +25,7 @@ SPOTIFY_CLIENT_ID = os.getenv("SPOTIFY_CLIENT_ID", "").strip()
 SPOTIFY_CLIENT_SECRET = os.getenv("SPOTIFY_CLIENT_SECRET", "").strip()
 KIT_PLAYLIST_ID = os.getenv("KIT_PLAYLIST_ID", "1DfEyH88rsqU0I6Qf0ByJ9").strip()
 PREFIX = os.getenv("PREFIX", "!")
-VERSION = "1.5.0"
+VERSION = "1.6.0"
 # Auto-update: URL of a version.json manifest, e.g. a GitHub raw link:
 # {"version": "1.2.0", "bot_py_url": "https://raw.githubusercontent.com/USER/REPO/main/bot.py",
 #  "requirements_url": "https://raw.githubusercontent.com/USER/REPO/main/requirements.txt"}
@@ -105,7 +105,11 @@ FFMPEG_EXE = _find_ffmpeg()
 
 # Load libopus explicitly (missing on slim Railway images -> silent vc.play failure)
 if not discord.opus.is_loaded():
-    for _lib in ("libopus.so.0", "libopus.so", "opus", "libopus-0.dll"):
+    import glob as _glob
+    _candidates = (_glob.glob("/usr/lib/**/libopus.so*", recursive=True)
+                   + _glob.glob("/usr/local/lib/**/libopus.so*", recursive=True)
+                   + ["libopus.so.0", "libopus.so", "opus", "libopus-0.dll"])
+    for _lib in _candidates:
         try:
             discord.opus.load_opus(_lib)
             break
